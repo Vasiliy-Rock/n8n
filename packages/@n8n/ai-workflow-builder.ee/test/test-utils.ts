@@ -517,13 +517,13 @@ export const buildAddNodeInput = (overrides: {
 
 // Build connect nodes input
 export const buildConnectNodesInput = (overrides: {
-	sourceNodeId: string;
-	targetNodeId: string;
+	sourceNodeName: string;
+	targetNodeName: string;
 	sourceOutputIndex?: number;
 	targetInputIndex?: number;
 }) => ({
-	sourceNodeId: overrides.sourceNodeId,
-	targetNodeId: overrides.targetNodeId,
+	sourceNodeName: overrides.sourceNodeName,
+	targetNodeName: overrides.targetNodeName,
 	sourceOutputIndex: overrides.sourceOutputIndex ?? 0,
 	targetInputIndex: overrides.targetInputIndex ?? 0,
 });

@@ -15,12 +15,12 @@ export abstract class AiWorkflowBuilderError extends Error {
  * Error thrown when a node is not found in the workflow
  */
 export class NodeNotFoundError extends OperationalError {
-	constructor(nodeId: string, nodeType?: string, options?: OperationalErrorOptions) {
-		super(`Node with ID "${nodeId}" not found in workflow`, {
+	constructor(nodeName: string, nodeType?: string, options?: OperationalErrorOptions) {
+		super(`Node with name "${nodeName}" not found in workflow`, {
 			...options,
 			tags: {
 				...options?.tags,
-				nodeId,
+				nodeName,
 				nodeType,
 			},
 			shouldReport: false,
