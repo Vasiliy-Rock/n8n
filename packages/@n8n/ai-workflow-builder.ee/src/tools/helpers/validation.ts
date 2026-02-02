@@ -18,6 +18,27 @@ export function validateNodeExists(nodeId: string, nodes: INode[]): INode | null
 }
 
 /**
+ * Find a node by exact name match
+ */
+export function findNodeByExactName(nodeName: string, nodes: INode[]): INode | null {
+	return nodes.find((n) => n.name === nodeName) ?? null;
+}
+
+/**
+ * Check if a node name is available (not already used in the workflow)
+ * @param nodeName - The name to check
+ * @param nodes - Existing nodes in the workflow
+ * @param excludeNodeName - Optional node name to exclude from check (for rename operations)
+ */
+export function isNodeNameAvailable(
+	nodeName: string,
+	nodes: INode[],
+	excludeNodeName?: string,
+): boolean {
+	return !nodes.some((n) => n.name === nodeName && n.name !== excludeNodeName);
+}
+
+/**
  * Find a node by name (case-insensitive)
  */
 export function findNodeByName(nodeName: string, nodes: INode[]): INode | null {
@@ -93,12 +114,12 @@ export function createValidationError(
 /**
  * Create a node not found error
  */
-export function createNodeNotFoundError(nodeIdentifier: string): ToolError {
-	const error = new NodeNotFoundError(nodeIdentifier);
+export function createNodeNotFoundError(nodeName: string): ToolError {
+	const error = new NodeNotFoundError(nodeName);
 	return {
 		message: error.message,
 		code: 'NODE_NOT_FOUND',
-		details: { nodeIdentifier },
+		details: { nodeName },
 	};
 }
 
