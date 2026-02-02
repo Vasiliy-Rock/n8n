@@ -63,6 +63,17 @@ export class TextClassifier implements INodeType {
 			},
 		],
 		outputs: `={{(${configuredOutputs})($parameter)}}`,
+		builderHint: {
+			inputs: {
+				ai_languageModel: { required: true },
+			},
+			message: `
+			*CRITICAL* Multiple outputs example:
+			const classifier = wf.add(node({ type: '@n8n/n8n-nodes-langchain.textClassifier', ... }));
+			classifier.output(0).to(...); // First category output
+			classifier.output(1).to(...); // Second category output
+			Each category defined creates a separate output branch`,
+		},
 		properties: [
 			{
 				displayName: 'Text to Classify',

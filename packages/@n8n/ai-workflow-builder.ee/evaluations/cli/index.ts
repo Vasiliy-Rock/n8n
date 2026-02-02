@@ -9,7 +9,11 @@ import type { Callbacks } from '@langchain/core/callbacks/manager';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import pLimit from 'p-limit';
 
+import { CodeWorkflowBuilder } from '@/code-workflow-builder';
+import { EvaluationLogger } from '@/utils/evaluation-logger';
 import type { SimpleWorkflow } from '@/types/workflow';
+import type { StreamChunk, WorkflowUpdateChunk } from '@/types/streaming';
+import type { TokenUsage, GenerationError } from '../harness/harness-types.js';
 import type { BuilderFeatureFlags } from '@/workflow-builder-agent';
 
 import { consumeGenerator, getChatPayload } from '../harness/evaluation-helpers';
@@ -25,7 +29,9 @@ import {
 	type TestCase,
 	type Evaluator,
 	type EvaluationContext,
+	type GenerationResult,
 } from '../index';
+import { WorkflowGenerationError } from '../errors';
 import {
 	argsToStageModels,
 	getDefaultDatasetName,
@@ -40,27 +46,44 @@ import {
 } from './csv-prompt-loader';
 import { sendWebhookNotification } from './webhook';
 import { generateRunId, isWorkflowStateValues } from '../langsmith/types';
-import { EVAL_TYPES, EVAL_USERS } from '../support/constants';
+import { AGENT_TYPES, EVAL_TYPES, EVAL_USERS } from '../support/constants';
 import { setupTestEnvironment, createAgent, type ResolvedStageLLMs } from '../support/environment';
 
 /**
- * Create a workflow generator function.
+ * Type guard for workflow update chunks from streaming output.
+ */
+function isWorkflowUpdateChunk(chunk: StreamChunk): chunk is WorkflowUpdateChunk {
+	return chunk.type === 'workflow-updated';
+}
+
+/**
+ * Create a workflow generator function for the multi-agent system.
  * LangSmith tracing is handled via traceable() in the runner.
  * Callbacks are passed explicitly from the runner to ensure correct trace context
  * under high concurrency (avoids AsyncLocalStorage race conditions).
+ *
+ * IMPORTANT: This generator explicitly sets codeWorkflowBuilder: false to ensure the
+ * multi-agent system is used. The WorkflowBuilderAgent.chat() method defaults
+ * to codeWorkflowBuilder: true, so we must override it here.
  */
 function createWorkflowGenerator(
 	parsedNodeTypes: INodeTypeDescription[],
 	llms: ResolvedStageLLMs,
 	featureFlags?: BuilderFeatureFlags,
 ): (prompt: string, callbacks?: Callbacks) => Promise<SimpleWorkflow> {
+	// Ensure codeWorkflowBuilder is explicitly set to false for multi-agent evaluation
+	const multiAgentFeatureFlags: BuilderFeatureFlags = {
+		...featureFlags,
+		codeWorkflowBuilder: false,
+	};
+
 	return async (prompt: string, callbacks?: Callbacks): Promise<SimpleWorkflow> => {
 		const runId = generateRunId();
 
 		const agent = createAgent({
 			parsedNodeTypes,
 			llms,
-			featureFlags,
+			featureFlags: multiAgentFeatureFlags,
 		});
 
 		await consumeGenerator(
@@ -69,7 +92,7 @@ function createWorkflowGenerator(
 					evalType: EVAL_TYPES.LANGSMITH,
 					message: prompt,
 					workflowId: runId,
-					featureFlags,
+					featureFlags: multiAgentFeatureFlags,
 				}),
 				EVAL_USERS.LANGSMITH,
 				undefined, // abortSignal
@@ -84,6 +107,96 @@ function createWorkflowGenerator(
 		}
 
 		return state.values.workflowJSON;
+	};
+}
+
+/**
+ * Create a CodeWorkflowBuilder generator function.
+ * Uses the CodeWorkflowBuilder which coordinates planning and coding agents to generate
+ * workflows via TypeScript SDK code and emits workflow JSON directly in the stream.
+ * Returns GenerationResult including the source code for artifact saving.
+ *
+ * @param timeoutMs - Optional timeout in milliseconds. When provided, the agent will be
+ *                    aborted if it exceeds this duration. This ensures the generator
+ *                    actually stops instead of continuing to run after timeout rejection.
+ */
+function createCodeWorkflowBuilderGenerator(
+	parsedNodeTypes: INodeTypeDescription[],
+	llms: ResolvedStageLLMs,
+	timeoutMs?: number,
+): (prompt: string, callbacks?: Callbacks) => Promise<GenerationResult> {
+	return async (prompt: string): Promise<GenerationResult> => {
+		const runId = generateRunId();
+		const evalLogger = new EvaluationLogger();
+
+		const builder = new CodeWorkflowBuilder({
+			llm: llms.builder,
+			nodeTypes: parsedNodeTypes,
+			evalLogger,
+		});
+
+		const payload = getChatPayload({
+			evalType: EVAL_TYPES.LANGSMITH,
+			message: prompt,
+			workflowId: runId,
+			featureFlags: { codeWorkflowBuilder: true },
+		});
+
+		let workflow: SimpleWorkflow | null = null;
+		let generatedCode: string | undefined;
+		let tokenUsage: TokenUsage | undefined;
+		let iterationCount: number | undefined;
+		let generationErrors: GenerationError[] | undefined;
+
+		// Create an AbortController to properly cancel the agent on timeout or error.
+		// Without this, the agent continues running even after Promise.race rejects,
+		// causing the full timeout duration to elapse before the error surfaces.
+		const abortController = new AbortController();
+		let timeoutId: NodeJS.Timeout | undefined;
+
+		if (timeoutMs !== undefined && timeoutMs > 0) {
+			timeoutId = setTimeout(() => {
+				abortController.abort(new Error(`CodeWorkflowBuilder timed out after ${timeoutMs}ms`));
+			}, timeoutMs);
+		}
+
+		try {
+			for await (const output of builder.chat(
+				payload,
+				EVAL_USERS.LANGSMITH,
+				abortController.signal,
+			)) {
+				for (const message of output.messages) {
+					if (isWorkflowUpdateChunk(message)) {
+						workflow = JSON.parse(message.codeSnippet) as SimpleWorkflow;
+						generatedCode = message.sourceCode;
+						if (message.tokenUsage) {
+							tokenUsage = {
+								inputTokens: message.tokenUsage.inputTokens,
+								outputTokens: message.tokenUsage.outputTokens,
+							};
+						}
+						iterationCount = message.iterationCount;
+						if (message.generationErrors) {
+							generationErrors = message.generationErrors;
+						}
+					}
+				}
+			}
+		} finally {
+			if (timeoutId !== undefined) {
+				clearTimeout(timeoutId);
+			}
+		}
+
+		// Serialize all collected logs from evaluation logger
+		const logs = evalLogger.serialize();
+
+		if (!workflow) {
+			throw new WorkflowGenerationError('CodeWorkflowBuilder did not produce a workflow', logs);
+		}
+
+		return { workflow, generatedCode, tokenUsage, iterationCount, generationErrors, logs };
 	};
 }
 
@@ -159,14 +272,15 @@ export async function runV2Evaluation(): Promise<void> {
 		throw new Error('LangSmith client not initialized - check LANGSMITH_API_KEY');
 	}
 
-	// Create workflow generator with per-stage LLMs
-	const generateWorkflow = createWorkflowGenerator(
-		env.parsedNodeTypes,
-		env.llms,
-		args.featureFlags,
-	);
+	// Create workflow generator based on agent type
+	// CODE_BUILDER uses CodeWorkflowBuilder (planning + coding agents)
+	const generateWorkflow =
+		args.agent === AGENT_TYPES.CODE_BUILDER
+			? createCodeWorkflowBuilderGenerator(env.parsedNodeTypes, env.llms, args.timeoutMs)
+			: createWorkflowGenerator(env.parsedNodeTypes, env.llms, args.featureFlags);
 
-	// Create evaluators based on mode (using judge LLM for evaluation)
+	// Create evaluators based on suite (using judge LLM for evaluation)
+	// The --suite flag is always respected, regardless of agent type
 	const evaluators: Array<Evaluator<EvaluationContext>> = [];
 
 	switch (args.suite) {

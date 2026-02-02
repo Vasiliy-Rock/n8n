@@ -5,6 +5,7 @@ import type { ProgrammaticEvaluationInput, ProgrammaticViolation } from '@/valid
 import {
 	evaluateConnections,
 	evaluateCredentials,
+	evaluateGraphValidation,
 	evaluateNodes,
 	evaluateTools,
 	evaluateAgentPrompt,
@@ -22,7 +23,7 @@ export async function programmaticEvaluation(
 	input: ProgrammaticEvaluationInput,
 	nodeTypes: INodeTypeDescription[],
 ) {
-	const { generatedWorkflow, referenceWorkflows, preset = 'standard' } = input;
+	const { generatedWorkflow, referenceWorkflows, generatedCode, preset = 'standard' } = input;
 
 	const connectionsEvaluationResult = evaluateConnections(generatedWorkflow, nodeTypes);
 	const nodesEvaluationResult = evaluateNodes(generatedWorkflow, nodeTypes);
@@ -31,6 +32,7 @@ export async function programmaticEvaluation(
 	const toolsEvaluationResult = evaluateTools(generatedWorkflow, nodeTypes);
 	const fromAiEvaluationResult = evaluateFromAi(generatedWorkflow, nodeTypes);
 	const credentialsEvaluationResult = evaluateCredentials(generatedWorkflow);
+const graphValidationResult = evaluateGraphValidation(generatedCode);
 	const nodeUsageEvaluationResult = evaluateNodeUsage(generatedWorkflow);
 
 	// Workflow similarity evaluation
@@ -76,6 +78,7 @@ export async function programmaticEvaluation(
 		credentials: credentialsEvaluationResult,
 		nodeUsage: nodeUsageEvaluationResult,
 		similarity: similarityEvaluationResult,
+		graphValidation: graphValidationResult,
 	});
 
 	return {
@@ -89,5 +92,6 @@ export async function programmaticEvaluation(
 		credentials: credentialsEvaluationResult,
 		nodeUsage: nodeUsageEvaluationResult,
 		similarity: similarityEvaluationResult,
+		graphValidation: graphValidationResult,
 	};
 }

@@ -7,22 +7,27 @@ import pLimit from 'p-limit';
 
 import { getTracingCallbacks, runWithOptionalLimiter, withTimeout } from './evaluation-helpers';
 import { toLangsmithEvaluationResult } from './feedback';
-import type {
-	Evaluator,
-	TestCase,
-	EvaluationContext,
-	GlobalRunContext,
-	TestCaseContext,
-	Feedback,
-	RunConfig,
-	LocalRunConfig,
-	LangsmithRunConfig,
-	ExampleResult,
-	RunSummary,
-	EvaluationLifecycle,
-	LangsmithExampleFilters,
-	LlmCallLimiter,
+import {
+	isGenerationResult,
+	type Evaluator,
+	type TestCase,
+	type EvaluationContext,
+	type GlobalRunContext,
+	type TestCaseContext,
+	type Feedback,
+	type RunConfig,
+	type LocalRunConfig,
+	type LangsmithRunConfig,
+	type ExampleResult,
+	type RunSummary,
+	type EvaluationLifecycle,
+	type LangsmithExampleFilters,
+	type LlmCallLimiter,
+	type GenerationResult,
+	type GenerationError,
+	type TokenUsage,
 } from './harness-types.js';
+import { WorkflowGenerationError } from '../errors';
 import type { EvalLogger } from './logger';
 import { createArtifactSaver, type ArtifactSaver } from './output';
 import {
@@ -101,14 +106,28 @@ function buildContext(args: {
 	globalContext?: GlobalRunContext;
 	testCaseContext?: TestCaseContext;
 	referenceWorkflows?: SimpleWorkflow[];
+	generatedCode?: string;
+	iterationCount?: number;
+	generationErrors?: GenerationError[];
 }): EvaluationContext {
-	const { prompt, globalContext, testCaseContext, referenceWorkflows } = args;
+	const {
+		prompt,
+		globalContext,
+		testCaseContext,
+		referenceWorkflows,
+		generatedCode,
+		iterationCount,
+		generationErrors,
+	} = args;
 
 	return {
 		prompt,
 		...(globalContext ?? {}),
 		...(testCaseContext ?? {}),
 		...(referenceWorkflows?.length ? { referenceWorkflows } : {}),
+		...(generatedCode ? { generatedCode } : {}),
+		...(iterationCount !== undefined ? { iterationCount } : {}),
+		...(generationErrors?.length ? { generationErrors } : {}),
 	};
 }
 
@@ -352,7 +371,7 @@ async function runLocalExample(args: {
 	index: number;
 	total: number;
 	testCase: TestCase;
-	generateWorkflow: (prompt: string) => Promise<SimpleWorkflow>;
+	generateWorkflow: (prompt: string) => Promise<SimpleWorkflow | GenerationResult>;
 	evaluators: Array<Evaluator<EvaluationContext>>;
 	globalContext?: GlobalRunContext;
 	passThreshold: number;
@@ -379,7 +398,7 @@ async function runLocalExample(args: {
 	try {
 		// Generate workflow
 		const genStartTime = Date.now();
-		const workflow = await runWithOptionalLimiter(async () => {
+		const genResult = await runWithOptionalLimiter(async () => {
 			return await withTimeout({
 				promise: generateWorkflow(testCase.prompt),
 				timeoutMs,
@@ -387,6 +406,15 @@ async function runLocalExample(args: {
 			});
 		}, globalContext?.llmCallLimiter);
 		const genDurationMs = Date.now() - genStartTime;
+
+		// Extract workflow, optional generated code, token usage, and generation metadata
+		const workflow = isGenerationResult(genResult) ? genResult.workflow : genResult;
+		const generatedCode = isGenerationResult(genResult) ? genResult.generatedCode : undefined;
+		const tokenUsage = isGenerationResult(genResult) ? genResult.tokenUsage : undefined;
+		const iterationCount = isGenerationResult(genResult) ? genResult.iterationCount : undefined;
+		const generationErrors = isGenerationResult(genResult) ? genResult.generationErrors : undefined;
+		const logs = isGenerationResult(genResult) ? genResult.logs : undefined;
+
 		lifecycle?.onWorkflowGenerated?.(workflow, genDurationMs);
 
 		const context = buildContext({
@@ -397,6 +425,9 @@ async function runLocalExample(args: {
 			},
 			testCaseContext: testCase.context,
 			referenceWorkflows: testCase.referenceWorkflows,
+			generatedCode,
+			iterationCount,
+			generationErrors,
 		});
 
 		// Run evaluators in parallel
@@ -419,6 +450,13 @@ async function runLocalExample(args: {
 			generationDurationMs: genDurationMs,
 			evaluationDurationMs: evalDurationMs,
 			workflow,
+			generatedCode,
+			tokenUsage,
+			iterationCount,
+			generationErrors,
+			logs,
+			dos: testCase.context?.dos,
+			donts: testCase.context?.donts,
 		};
 
 		artifactSaver?.saveExample(result);
@@ -427,6 +465,7 @@ async function runLocalExample(args: {
 	} catch (error) {
 		const durationMs = Date.now() - startTime;
 		const errorMessage = error instanceof Error ? error.message : String(error);
+		const logs = error instanceof WorkflowGenerationError ? error.logs : undefined;
 		const result: ExampleResult = {
 			index,
 			prompt: testCase.prompt,
@@ -443,6 +482,9 @@ async function runLocalExample(args: {
 			],
 			durationMs,
 			error: errorMessage,
+			logs,
+			dos: testCase.context?.dos,
+			donts: testCase.context?.donts,
 		};
 
 		artifactSaver?.saveExample(result);
@@ -465,7 +507,7 @@ function createArtifactSaverIfRequested(args: {
 
 async function runLocalDataset(params: {
 	testCases: TestCase[];
-	generateWorkflow: (prompt: string) => Promise<SimpleWorkflow>;
+	generateWorkflow: (prompt: string) => Promise<SimpleWorkflow | GenerationResult>;
 	evaluators: Array<Evaluator<EvaluationContext>>;
 	globalContext?: GlobalRunContext;
 	passThreshold: number;
@@ -514,6 +556,18 @@ function buildRunSummary(results: ExampleResult[]): RunSummary {
 		results.length > 0 ? results.reduce((sum, r) => sum + r.score, 0) / results.length : 0;
 	const totalDurationMs = results.reduce((sum, r) => sum + r.durationMs, 0);
 
+	// Aggregate token usage across all examples
+	const totalTokenUsage = results.reduce<TokenUsage>(
+		(acc, r) => {
+			if (r.tokenUsage) {
+				acc.inputTokens += r.tokenUsage.inputTokens;
+				acc.outputTokens += r.tokenUsage.outputTokens;
+			}
+			return acc;
+		},
+		{ inputTokens: 0, outputTokens: 0 },
+	);
+
 	return {
 		totalExamples: results.length,
 		passed,
@@ -521,6 +575,7 @@ function buildRunSummary(results: ExampleResult[]): RunSummary {
 		errors,
 		averageScore,
 		totalDurationMs,
+		...(totalTokenUsage.inputTokens > 0 ? { totalTokenUsage } : {}),
 	};
 }
 
@@ -897,10 +952,10 @@ async function runLangsmith(config: LangsmithRunConfig): Promise<RunSummary> {
 	const traceableGenerateWorkflow = traceable(
 		async (args: {
 			prompt: string;
-			genFn: (prompt: string, callbacks?: Callbacks) => Promise<SimpleWorkflow>;
+			genFn: (prompt: string, callbacks?: Callbacks) => Promise<SimpleWorkflow | GenerationResult>;
 			limiter?: LlmCallLimiter;
 			genTimeoutMs?: number;
-		}): Promise<SimpleWorkflow> => {
+		}): Promise<SimpleWorkflow | GenerationResult> => {
 			// Get callbacks inside traceable where context is correct
 			// Returns undefined if not in a traceable context (e.g., unit tests)
 			const callbacks = await getTracingCallbacks();
@@ -944,13 +999,24 @@ async function runLangsmith(config: LangsmithRunConfig): Promise<RunSummary> {
 		const genStart = Date.now();
 
 		try {
-			const workflow = await traceableGenerateWorkflow({
+			const genResult = await traceableGenerateWorkflow({
 				prompt,
 				genFn: generateWorkflow,
 				limiter: effectiveGlobalContext.llmCallLimiter,
 				genTimeoutMs: timeoutMs,
 			});
 			const genDurationMs = Date.now() - genStart;
+
+			// Extract workflow, optional generated code, token usage, and generation metadata
+			const workflow = isGenerationResult(genResult) ? genResult.workflow : genResult;
+			const generatedCode = isGenerationResult(genResult) ? genResult.generatedCode : undefined;
+			const tokenUsage = isGenerationResult(genResult) ? genResult.tokenUsage : undefined;
+			const iterationCount = isGenerationResult(genResult) ? genResult.iterationCount : undefined;
+			const generationErrors = isGenerationResult(genResult)
+				? genResult.generationErrors
+				: undefined;
+			const logs = isGenerationResult(genResult) ? genResult.logs : undefined;
+
 			lifecycle?.onWorkflowGenerated?.(workflow, genDurationMs);
 
 			const extracted = extractContextFromLangsmithInputs({
@@ -961,6 +1027,9 @@ async function runLangsmith(config: LangsmithRunConfig): Promise<RunSummary> {
 				prompt,
 				globalContext: effectiveGlobalContext,
 				testCaseContext: extracted,
+				generatedCode,
+				iterationCount,
+				generationErrors,
 			});
 
 			// Run all evaluators in parallel
@@ -998,6 +1067,11 @@ async function runLangsmith(config: LangsmithRunConfig): Promise<RunSummary> {
 				generationDurationMs: genDurationMs,
 				evaluationDurationMs: evalDurationMs,
 				workflow,
+				generatedCode,
+				tokenUsage,
+				iterationCount,
+				generationErrors,
+				logs,
 			};
 
 			artifactSaver?.saveExample(result);
@@ -1011,6 +1085,7 @@ async function runLangsmith(config: LangsmithRunConfig): Promise<RunSummary> {
 			};
 		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error);
+			const logs = error instanceof WorkflowGenerationError ? error.logs : undefined;
 			const workflow: SimpleWorkflow = { name: 'Evaluation Error', nodes: [], connections: {} };
 			const feedback: Feedback[] = [
 				{
@@ -1037,6 +1112,7 @@ async function runLangsmith(config: LangsmithRunConfig): Promise<RunSummary> {
 				generationDurationMs: genDurationMs,
 				workflow,
 				error: errorMessage,
+				logs,
 			};
 
 			artifactSaver?.saveExample(result);

@@ -4,13 +4,15 @@ export function calculateOverallScore(
 	evaluatorResults: Omit<ProgrammaticEvaluationResult, 'overallScore'>,
 ): number {
 	// Base weights for when similarity is not available
+	// graphValidation gets 10% weight as it validates code structure
 	const baseWeights = {
-		connections: 0.22,
-		trigger: 0.22,
-		agentPrompt: 0.18,
-		tools: 0.18,
+		connections: 0.2,
+		trigger: 0.2,
+		agentPrompt: 0.16,
+		tools: 0.16,
 		fromAi: 0.08,
-		nodeUsage: 0.12,
+		nodeUsage: 0.1,
+		graphValidation: 0.1,
 	};
 
 	// If similarity is available, adjust weights to include it
@@ -18,15 +20,16 @@ export function calculateOverallScore(
 	let applicableCategories: string[];
 
 	if (evaluatorResults.similarity) {
-		// Rebalance weights to include similarity (20% weight)
+		// Rebalance weights to include similarity (18% weight)
 		weights = {
-			connections: 0.18,
-			trigger: 0.18,
-			agentPrompt: 0.14,
-			tools: 0.14,
+			connections: 0.16,
+			trigger: 0.16,
+			agentPrompt: 0.12,
+			tools: 0.12,
 			fromAi: 0.06,
-			nodeUsage: 0.1,
-			similarity: 0.2,
+			nodeUsage: 0.08,
+			similarity: 0.18,
+			graphValidation: 0.12,
 		};
 		applicableCategories = Object.keys(evaluatorResults).filter(
 			(k) => k !== 'similarity' || evaluatorResults.similarity !== null,
