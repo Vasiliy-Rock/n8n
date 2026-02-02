@@ -6,6 +6,8 @@ import {
 	type OnError,
 } from 'n8n-workflow';
 
+import { isNodeNameAvailable } from '../helpers/validation';
+
 /**
  * Node execution settings that can be set when creating a node
  */
@@ -24,7 +26,7 @@ export function generateUniqueName(baseName: string, existingNodes: INode[]): st
 	let uniqueName = baseName;
 	let counter = 1;
 
-	while (existingNodes.some((n) => n.name === uniqueName)) {
+	while (!isNodeNameAvailable(uniqueName, existingNodes)) {
 		uniqueName = `${baseName}${counter}`;
 		counter++;
 	}
