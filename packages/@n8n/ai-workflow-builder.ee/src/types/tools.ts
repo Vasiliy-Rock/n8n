@@ -98,7 +98,6 @@ export interface ConnectNodesOutput {
  * Output type for remove node tool
  */
 export interface RemoveNodeOutput {
-	removedNodeId: string;
 	removedNodeName: string;
 	removedNodeType: string;
 	connectionsRemoved: number;
