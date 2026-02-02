@@ -79,8 +79,6 @@ describe('AddNodeTool', () => {
 			});
 
 			const addedNode = content.update.workflowOperations?.[0]?.nodes?.[0];
-			expect(addedNode?.id).toBeDefined();
-			expect(typeof addedNode?.id).toBe('string');
 			expect(addedNode?.position).toEqual(expect.any(Array));
 			expect(addedNode?.position?.length).toBe(2);
 

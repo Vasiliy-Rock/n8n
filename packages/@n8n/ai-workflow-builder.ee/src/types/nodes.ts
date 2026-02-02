@@ -30,7 +30,6 @@ export interface NodeSearchResult {
  * Information about a node that was added to the workflow
  */
 export interface AddedNode {
-	id: string;
 	name: string;
 	type: string;
 	displayName?: string;

@@ -117,7 +117,7 @@ function createNode(
 function buildResponseMessage(addedNode: AddedNode, nodeTypes: INodeTypeDescription[]): string {
 	const nodeType = nodeTypes.find((nt) => nt.name === addedNode.type);
 	const nodeTypeInfo = nodeType && isSubNode(nodeType) ? ' (sub-node)' : '';
-	return `Successfully added "${addedNode.name}" (${addedNode.displayName ?? addedNode.type})${nodeTypeInfo} with ID ${addedNode.id}`;
+	return `Successfully added "${addedNode.name}" (${addedNode.displayName ?? addedNode.type})${nodeTypeInfo}`;
 }
 
 function getCustomNodeTitle(
@@ -216,7 +216,6 @@ export function createAddNodeTool(nodeTypes: INodeTypeDescription[]): BuilderToo
 
 				// Build node info
 				const addedNodeInfo: AddedNode = {
-					id: newNode.id,
 					name: newNode.name,
 					type: newNode.type,
 					displayName: nodeTypeDesc.displayName,
@@ -261,6 +260,8 @@ export function createAddNodeTool(nodeTypes: INodeTypeDescription[]): BuilderToo
 		{
 			name: builderToolBase.toolName,
 			description: `Add a node to the workflow canvas. Each node represents a specific action or operation (e.g., HTTP request, data transformation, database query). Always provide descriptive names that explain what the node does (e.g., "Get Customer Data", "Filter Active Users", "Send Email Notification"). The tool handles automatic positioning. Use this tool after searching for available node types to ensure they exist.
+
+Use the returned node name to reference this node in subsequent tool calls (connect_nodes, update_node_parameters, remove_node, etc.).
 
 To add multiple nodes, call this tool multiple times in parallel.
 
