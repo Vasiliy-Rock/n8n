@@ -7,9 +7,9 @@ import { Service } from '@n8n/di';
 import type { Cluster, Redis } from 'ioredis';
 import { InstanceSettings } from 'n8n-core';
 
-import { RedisClientService } from '@/services/redis-client.service';
-
 import type { NonStreamingResponseMode } from './chat-hub.types';
+
+import { RedisClientService } from '@/services/redis-client.service';
 
 /**
  * Context stored for a non-streaming chat hub execution.
@@ -34,6 +34,8 @@ export interface ChatHubExecutionContext {
 	responseMode: NonStreamingResponseMode;
 	/** True if this execution is being resumed (for workflowExecuteBefore notification) */
 	isResuming: boolean;
+	/** True if a new message needs to be created when execution resumes (external resume only) */
+	createMessageOnResume: boolean;
 	/** Timestamp when the context was registered */
 	timestamp: number;
 	/** Workflow ID (for cleanup of temporary workflows) */
@@ -41,7 +43,7 @@ export interface ChatHubExecutionContext {
 }
 
 /** TTL for execution context in seconds */
-const EXECUTION_CONTEXT_TTL = 5 * 60; // 5 minutes
+const EXECUTION_CONTEXT_TTL = 60 * 60; // 1 hour
 
 /** TTL for cleanup timers in single-main mode */
 const CLEANUP_DELAY_MS = EXECUTION_CONTEXT_TTL * Time.seconds.toMilliseconds;
@@ -131,10 +133,10 @@ export class ChatHubExecutionStore {
 	}
 
 	/**
-	 * Mark an execution as resuming (for workflowExecuteBefore notification)
+	 * Mark an execution as resuming from an external trigger (button click, Wait node, Form, etc.)
 	 */
 	async markAsResuming(executionId: string): Promise<void> {
-		await this.update(executionId, { isResuming: true });
+		await this.update(executionId, { isResuming: true, createMessageOnResume: true });
 	}
 
 	/**

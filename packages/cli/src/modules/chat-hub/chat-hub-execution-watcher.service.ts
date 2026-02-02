@@ -1,3 +1,4 @@
+import { chatHubMessageWithButtonsSchema } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { ExecutionsConfig } from '@n8n/config';
 import { ExecutionRepository, type IExecutionResponse } from '@n8n/db';
@@ -52,9 +53,9 @@ export class ChatHubExecutionWatcherService {
 	 * Called when any execution resumes from waiting state.
 	 * This catches ALL resumption scenarios:
 	 * - Auto-resume from shouldResumeImmediately()
-	 * - User sends message to waiting execution
+	 * - User sends message to a chat waiting for response
 	 * - WaitTracker timer expiration
-	 * - External HITL webhooks (form submissions, etc.)
+	 * - External HITL webhooks (third party services, form submissions, approve button clicks...)
 	 */
 	private async handleExecutionResumed(event: {
 		executionId: string;
@@ -73,6 +74,26 @@ export class ChatHubExecutionWatcherService {
 
 		// Clear the isResuming flag
 		await this.executionStore.update(executionId, { isResuming: false });
+
+		// External resume (button click, Wait node, Form, Slack HITL, etc.)
+		// Create new message for the follow-up response
+		if (context.createMessageOnResume) {
+			const newMessageId = uuidv4();
+
+			// Mark waiting message as success and create new message
+			await this.messageRepository.updateChatMessage(context.messageId, { status: 'success' });
+			await this.createNextMessage(context, newMessageId, executionId);
+
+			// Update context: link new message to waiting message
+			await this.executionStore.update(executionId, {
+				previousMessageId: context.messageId,
+				messageId: newMessageId,
+				createMessageOnResume: false,
+			});
+
+			context.previousMessageId = context.messageId;
+			context.messageId = newMessageId;
+		}
 
 		// Notify frontend that execution is running again
 		await this.chatStreamService.startExecution(context.userId, context.sessionId);
@@ -218,11 +239,12 @@ export class ChatHubExecutionWatcherService {
 		const newMessageId = uuidv4();
 		await this.createNextMessage(context, newMessageId, execution.id);
 
-		// Update context with new message ID and mark as resuming
+		// Update context with new message ID and mark as resuming (needsMessageOnResume: false since we created it)
 		await this.executionStore.update(execution.id, {
 			previousMessageId: context.messageId,
 			messageId: newMessageId,
 			isResuming: true,
+			createMessageOnResume: false,
 		});
 
 		// Trigger resume (non-blocking - lifecycle events will handle the rest)
@@ -344,7 +366,15 @@ export class ChatHubExecutionWatcherService {
 	): string | undefined {
 		if (responseMode === 'responseNodes') {
 			const sendMessage = entry.sendMessage;
-			return typeof sendMessage === 'string' ? sendMessage : '';
+			if (typeof sendMessage === 'string') {
+				return sendMessage;
+			}
+			// Validate and serialize ChatNodeMessageWithButtons using Zod
+			const result = chatHubMessageWithButtonsSchema.safeParse(sendMessage);
+			if (result.success) {
+				return JSON.stringify(result.data);
+			}
+			return '';
 		}
 
 		if (responseMode === 'lastNode') {
