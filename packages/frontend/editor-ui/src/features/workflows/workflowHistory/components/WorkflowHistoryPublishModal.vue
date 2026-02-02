@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import Modal from '@/app/components/Modal.vue';
-import { N8nHeading, N8nButton } from '@n8n/design-system';
-import WorkflowPublishForm from '@/app/components/WorkflowPublishForm.vue';
+import WorkflowHistoryVersionFormModal from './WorkflowHistoryVersionFormModal.vue';
+import type { WorkflowHistoryVersionFormModalEventBusEvents } from './WorkflowHistoryVersionFormModal.vue';
 import { WORKFLOW_HISTORY_PUBLISH_MODAL_KEY } from '@/app/constants';
 import { useI18n } from '@n8n/i18n';
-import { createEventBus } from '@n8n/utils/event-bus';
 import { useWorkflowActivate } from '@/app/composables/useWorkflowActivate';
-import { useUIStore } from '@/app/stores/ui.store';
-import { ref, onMounted, onBeforeUnmount, useTemplateRef } from 'vue';
-import { generateVersionName } from '@/features/workflows/workflowHistory/utils';
+import { createEventBus } from '@n8n/utils/event-bus';
 import type { EventBus } from '@n8n/utils/event-bus';
 
 export type WorkflowHistoryPublishModalEventBusEvents = {
@@ -29,129 +25,41 @@ const props = defineProps<{
 }>();
 
 const i18n = useI18n();
-const modalEventBus = createEventBus();
 const workflowActivate = useWorkflowActivate();
-const uiStore = useUIStore();
 
-const publishForm = useTemplateRef<InstanceType<typeof WorkflowPublishForm>>('publishForm');
+const formEventBus = createEventBus<WorkflowHistoryVersionFormModalEventBusEvents>();
 
-const versionName = ref('');
-const description = ref('');
+formEventBus.on(
+	'submit',
+	async (submitData: { versionId: string; name: string; description: string }) => {
+		const { success } = await workflowActivate.publishWorkflow(
+			props.data.workflowId,
+			submitData.versionId,
+			{
+				name: submitData.name,
+				description: submitData.description,
+			},
+		);
 
-function onModalOpened() {
-	publishForm.value?.focusInput();
-}
+		if (success) {
+			props.data.eventBus.emit('publish', submitData);
+		}
+	},
+);
 
-onMounted(() => {
-	// Populate version name from existing data or generate from version ID
-	if (props.data.versionName) {
-		versionName.value = props.data.versionName;
-	} else if (props.data.versionId) {
-		versionName.value = generateVersionName(props.data.versionId);
-	}
-
-	// Populate description if available
-	if (props.data.description) {
-		description.value = props.data.description;
-	}
-
-	modalEventBus.on('opened', onModalOpened);
-});
-
-onBeforeUnmount(() => {
-	modalEventBus.off('opened', onModalOpened);
-});
-
-const closeModal = () => {
-	uiStore.closeModal(props.modalName);
-};
-
-const onCancel = () => {
+formEventBus.on('cancel', () => {
 	props.data.eventBus.emit('cancel');
-	closeModal();
-};
-
-const publishing = ref(false);
-
-const handlePublish = async () => {
-	if (versionName.value.trim().length === 0) {
-		return;
-	}
-
-	publishing.value = true;
-	const { success } = await workflowActivate.publishWorkflow(
-		props.data.workflowId,
-		props.data.versionId,
-		{
-			name: versionName.value,
-			description: description.value,
-		},
-	);
-
-	publishing.value = false;
-
-	if (success) {
-		props.data.eventBus.emit('publish', {
-			versionId: props.data.versionId,
-			name: versionName.value,
-			description: description.value,
-		});
-		closeModal();
-	}
-};
+});
 </script>
 
 <template>
-	<Modal
-		width="500px"
-		max-height="85vh"
-		:name="WORKFLOW_HISTORY_PUBLISH_MODAL_KEY"
-		:event-bus="modalEventBus"
-		:center="true"
-		:before-close="onCancel"
-	>
-		<template #header>
-			<N8nHeading size="xlarge">{{ i18n.baseText('workflows.publishModal.title') }}</N8nHeading>
-		</template>
-		<template #content>
-			<div :class="$style.content">
-				<WorkflowPublishForm
-					ref="publishForm"
-					v-model:version-name="versionName"
-					v-model:description="description"
-					version-name-test-id="workflow-history-publish-version-name-input"
-					description-test-id="workflow-history-publish-description-input"
-				/>
-				<div :class="$style.actions">
-					<N8nButton
-						:disabled="publishing"
-						type="secondary"
-						:label="i18n.baseText('generic.cancel')"
-						data-test-id="workflow-history-publish-cancel-button"
-						@click="onCancel"
-					/>
-					<N8nButton
-						:loading="publishing"
-						:disabled="versionName.trim().length === 0"
-						:label="i18n.baseText('workflows.publish')"
-						data-test-id="workflow-history-publish-button"
-						@click="handlePublish"
-					/>
-				</div>
-			</div>
-		</template>
-	</Modal>
+	<WorkflowHistoryVersionFormModal
+		:modal-name="WORKFLOW_HISTORY_PUBLISH_MODAL_KEY"
+		:modal-title="i18n.baseText('workflows.publishModal.title')"
+		:submit-button-label="i18n.baseText('workflows.publish')"
+		:data="{
+			...data,
+			eventBus: formEventBus,
+		}"
+	/>
 </template>
-<style lang="scss" module>
-.content {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--lg);
-}
-
-.actions {
-	display: flex;
-	justify-content: flex-end;
-	gap: var(--spacing--xs);
-}
-</style>
