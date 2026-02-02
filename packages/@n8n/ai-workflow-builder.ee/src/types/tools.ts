@@ -148,7 +148,6 @@ export interface RemoveConnectionOutput {
  * Output type for rename node tool
  */
 export interface RenameNodeOutput {
-	nodeId: string;
 	oldName: string;
 	newName: string;
 	message: string;

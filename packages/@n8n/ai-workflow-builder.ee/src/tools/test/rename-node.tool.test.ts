@@ -50,7 +50,7 @@ describe('RenameNodeTool', () => {
 
 			const result = await renameNodeTool.invoke(
 				{
-					nodeId: 'node1',
+					nodeName: 'Code',
 					newName: 'Process Data',
 				},
 				mockConfig,
@@ -107,7 +107,7 @@ describe('RenameNodeTool', () => {
 
 			const result = await renameNodeTool.invoke(
 				{
-					nodeId: 'node1',
+					nodeName: 'Code',
 					newName: 'Process Data',
 				},
 				mockConfig,
@@ -146,7 +146,7 @@ describe('RenameNodeTool', () => {
 
 			const result = await renameNodeTool.invoke(
 				{
-					nodeId: 'node2',
+					nodeName: 'HTTP Request',
 					newName: 'Send Request',
 				},
 				mockConfig,
@@ -189,7 +189,7 @@ describe('RenameNodeTool', () => {
 
 			const result = await renameNodeTool.invoke(
 				{
-					nodeId: 'model1',
+					nodeName: 'OpenAI Chat Model',
 					newName: 'GPT-4 Model',
 				},
 				mockConfig,
@@ -223,7 +223,7 @@ describe('RenameNodeTool', () => {
 
 			const result = await renameNodeTool.invoke(
 				{
-					nodeId: 'nonexistent',
+					nodeName: 'Nonexistent Node',
 					newName: 'New Name',
 				},
 				mockConfig,
@@ -250,7 +250,7 @@ describe('RenameNodeTool', () => {
 
 			const result = await renameNodeTool.invoke(
 				{
-					nodeId: 'node1',
+					nodeName: 'Code',
 					newName: 'Code',
 				},
 				mockConfig,
@@ -273,7 +273,7 @@ describe('RenameNodeTool', () => {
 
 			const result = await renameNodeTool.invoke(
 				{
-					nodeId: 'node1',
+					nodeName: 'Code',
 					newName: 'HTTP Request', // Conflicts with existing node
 				},
 				mockConfig,
@@ -297,7 +297,7 @@ describe('RenameNodeTool', () => {
 			await expect(
 				renameNodeTool.invoke(
 					{
-						nodeId: 'node1',
+						nodeName: 'Code',
 						newName: '',
 					},
 					mockConfig,
@@ -319,7 +319,7 @@ describe('RenameNodeTool', () => {
 
 			const result = await renameNodeTool.invoke(
 				{
-					nodeId: 'node1',
+					nodeName: 'Code',
 					newName: 'My Custom Code',
 				},
 				mockConfig,
@@ -370,7 +370,7 @@ describe('RenameNodeTool', () => {
 
 			const result = await renameNodeTool.invoke(
 				{
-					nodeId: 'node2',
+					nodeName: 'Code',
 					newName: 'Transform Data',
 				},
 				mockConfig,
