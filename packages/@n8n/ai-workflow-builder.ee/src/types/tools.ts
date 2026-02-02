@@ -64,7 +64,6 @@ export interface BatchReporter {
  * Output type for update node parameters tool
  */
 export interface UpdateNodeParametersOutput {
-	nodeId: string;
 	nodeName: string;
 	nodeType: string;
 	updatedParameters: INodeParameters;

@@ -100,7 +100,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfigWithWriter('update_node_parameters', 'test-call-1');
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('node1', ['Change method to POST', 'Add Content-Type header']),
+				buildUpdateNodeInput('HTTP Request', ['Change method to POST', 'Add Content-Type header']),
 				mockConfig,
 			);
 
@@ -122,14 +122,13 @@ describe('UpdateNodeParametersTool', () => {
 			const startMessage = findProgressMessage(progressCalls, 'running', 'input');
 			expect(startMessage).toBeDefined();
 			expect(startMessage?.updates[0]?.data).toMatchObject({
-				nodeId: 'node1',
+				nodeName: 'HTTP Request',
 				changes: ['Change method to POST', 'Add Content-Type header'],
 			});
 
 			const completeMessage = findProgressMessage(progressCalls, 'completed');
 			expect(completeMessage).toBeDefined();
 			expect(completeMessage?.updates[0]?.data).toMatchObject({
-				nodeId: 'node1',
 				nodeName: 'HTTP Request',
 				nodeType: 'n8n-nodes-base.httpRequest',
 				appliedChanges: ['Change method to POST', 'Add Content-Type header'],
@@ -165,7 +164,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-call-2');
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('node1', ['Set status field from response']),
+				buildUpdateNodeInput('Set', ['Set status field from response']),
 				mockConfig,
 			);
 
@@ -214,7 +213,10 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-call-3');
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('node1', ['Update URL to v2 endpoint', 'Remove authentication']),
+				buildUpdateNodeInput('HTTP Request', [
+					'Update URL to v2 endpoint',
+					'Remove authentication',
+				]),
 				mockConfig,
 			);
 
@@ -241,7 +243,7 @@ describe('UpdateNodeParametersTool', () => {
 			);
 
 			const content = parseToolResult<ParsedToolContent>(result);
-			expectToolError(content, 'Error: Node with ID "non-existent" not found in workflow');
+			expectToolError(content, 'Error: Node with name "non-existent" not found in workflow');
 		});
 
 		it('should handle unknown node type', async () => {
@@ -253,7 +255,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-call-5');
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('node1', ['Some change']),
+				buildUpdateNodeInput('Unknown', ['Some change']),
 				mockConfig,
 			);
 
@@ -275,7 +277,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-call-6');
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('node1', ['Add code']),
+				buildUpdateNodeInput('Code', ['Add code']),
 				mockConfig,
 			);
 
@@ -291,7 +293,7 @@ describe('UpdateNodeParametersTool', () => {
 			try {
 				await updateNodeParametersTool.invoke(
 					{
-						nodeId: 'node1',
+						nodeName: 'Some Node',
 						// Missing changes array
 					} as Parameters<typeof updateNodeParametersTool.invoke>[0],
 					mockConfig,
@@ -312,7 +314,7 @@ describe('UpdateNodeParametersTool', () => {
 			try {
 				await updateNodeParametersTool.invoke(
 					{
-						nodeId: 'node1',
+						nodeName: 'Some Node',
 						changes: [],
 					},
 					mockConfig,
@@ -354,7 +356,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-call-9');
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('node1', ['Add value from data']),
+				buildUpdateNodeInput('Set', ['Add value from data']),
 				mockConfig,
 			);
 
@@ -418,7 +420,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-call-10');
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('node1', [
+				buildUpdateNodeInput('HTTP Request', [
 					'Add authorization header with API key',
 					'Add custom header from webhook',
 					'Set JSON body with user data',
@@ -487,7 +489,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfigWithWriter('update_node_parameters', 'test-call-11');
 
 			const result = await customTool.invoke(
-				buildUpdateNodeInput('node1', ['Change method to POST and clear URL']),
+				buildUpdateNodeInput('HTTP Request', ['Change method to POST and clear URL']),
 				mockConfig,
 			);
 
@@ -516,7 +518,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-call-12');
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('node1', ['Add JavaScript code']),
+				buildUpdateNodeInput('Code', ['Add JavaScript code']),
 				mockConfig,
 			);
 
@@ -548,7 +550,7 @@ describe('UpdateNodeParametersTool', () => {
 			);
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('node1', ['Change method to POST']),
+				buildUpdateNodeInput('HTTP Request', ['Change method to POST']),
 				mockConfig,
 			);
 
@@ -594,7 +596,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-call-13');
 
 			await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('test-node', ['Update URL']),
+				buildUpdateNodeInput('My HTTP Request', ['Update URL']),
 				mockConfig,
 			);
 
@@ -673,7 +675,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-call-14');
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('webhook1', ['Change path to api/v2/webhook', 'Accept POST requests']),
+				buildUpdateNodeInput('Webhook', ['Change path to api/v2/webhook', 'Accept POST requests']),
 				mockConfig,
 			);
 
@@ -701,7 +703,7 @@ describe('UpdateNodeParametersTool', () => {
 			const changes = ['Add console log statement', 'Log the word "test"', 'Use JavaScript syntax'];
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('node1', changes),
+				buildUpdateNodeInput('Code', changes),
 				mockConfig,
 			);
 
@@ -733,7 +735,7 @@ describe('UpdateNodeParametersTool', () => {
 			);
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('test-node', ['Add field mapping']),
+				buildUpdateNodeInput('Set Node', ['Add field mapping']),
 				mockConfig,
 			);
 
@@ -850,7 +852,9 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-version-match');
 
 			const result = await testTool.invoke(
-				buildUpdateNodeInput('http-node', ['Set authentication to basicAuth and method to POST']),
+				buildUpdateNodeInput('HTTP Request', [
+					'Set authentication to basicAuth and method to POST',
+				]),
 				mockConfig,
 			);
 
@@ -885,7 +889,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-no-version-match');
 
 			const result = await updateNodeParametersTool.invoke(
-				buildUpdateNodeInput('old-node', ['Add new parameter']),
+				buildUpdateNodeInput('Old Code Node', ['Add new parameter']),
 				mockConfig,
 			);
 
@@ -940,7 +944,7 @@ describe('UpdateNodeParametersTool', () => {
 			const mockConfig = createToolConfig('update_node_parameters', 'test-array-version');
 
 			const result = await testTool.invoke(
-				buildUpdateNodeInput('multi-version-node', ['Change mode to Python']),
+				buildUpdateNodeInput('Multi Version Code', ['Change mode to Python']),
 				mockConfig,
 			);
 

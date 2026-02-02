@@ -540,8 +540,8 @@ export const buildNodeSearchQuery = (
 });
 
 // Build update node parameters input
-export const buildUpdateNodeInput = (nodeId: string, changes: string[]) => ({
-	nodeId,
+export const buildUpdateNodeInput = (nodeName: string, changes: string[]) => ({
+	nodeName,
 	changes,
 });
 

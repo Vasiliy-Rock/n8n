@@ -23,7 +23,7 @@ import { createProgressReporter, reportProgress } from './helpers/progress';
 import { createSuccessResponse, createErrorResponse } from './helpers/response';
 import { getCurrentWorkflow, getWorkflowState, updateNodeInWorkflow } from './helpers/state';
 import {
-	validateNodeExists,
+	findNodeByExactName,
 	findNodeType,
 	createNodeNotFoundError,
 	createNodeTypeNotFoundError,
@@ -41,7 +41,7 @@ import {
  * (set by Builder via initialParameters) for filtering purposes.
  */
 const updateNodeParametersSchema = z.object({
-	nodeId: z.string().describe('The ID of the node to update'),
+	nodeName: z.string().describe('The name of the node to update'),
 	changes: z
 		.array(z.string())
 		.min(1)
@@ -379,8 +379,8 @@ export const UPDATING_NODE_PARAMETER_TOOL: BuilderToolBase = {
 };
 
 function getCustomNodeTitle(input: Record<string, unknown>, nodes?: INode[]): string {
-	if ('nodeId' in input && typeof input['nodeId'] === 'string') {
-		const targetNode = nodes?.find((node) => node.id === input.nodeId);
+	if ('nodeName' in input && typeof input['nodeName'] === 'string') {
+		const targetNode = nodes?.find((node) => node.name === input.nodeName);
 		if (targetNode) {
 			return `Updating "${targetNode.name}" node parameters`;
 		}
@@ -409,7 +409,7 @@ export function createUpdateNodeParametersTool(
 			try {
 				// Validate input using Zod schema
 				const validatedInput = updateNodeParametersSchema.parse(input);
-				const { nodeId, changes } = validatedInput;
+				const { nodeName, changes } = validatedInput;
 
 				// Get current state
 				const state = getWorkflowState();
@@ -421,9 +421,9 @@ export function createUpdateNodeParametersTool(
 				});
 
 				// Find the node
-				const node = validateNodeExists(nodeId, workflow.nodes);
+				const node = findNodeByExactName(nodeName, workflow.nodes);
 				if (!node) {
-					const error = createNodeNotFoundError(nodeId);
+					const error = createNodeNotFoundError(nodeName);
 					reporter.error(error);
 					return createErrorResponse(config, error);
 				}
@@ -438,7 +438,7 @@ export function createUpdateNodeParametersTool(
 
 				// Report progress
 				reportProgress(reporter, `Updating parameters for node "${node.name}"`, {
-					nodeId,
+					nodeName,
 					changes,
 				});
 
@@ -448,7 +448,7 @@ export function createUpdateNodeParametersTool(
 					const updatedParameters = await processParameterUpdates(
 						node,
 						nodeType,
-						nodeId,
+						node.id,
 						changes,
 						state,
 						llm,
@@ -464,7 +464,6 @@ export function createUpdateNodeParametersTool(
 
 					// Report completion
 					const output: UpdateNodeParametersOutput = {
-						nodeId,
 						nodeName: node.name,
 						nodeType: node.type,
 						updatedParameters,
@@ -474,7 +473,7 @@ export function createUpdateNodeParametersTool(
 					reporter.complete(output);
 
 					// Return success with state updates
-					const stateUpdates = updateNodeInWorkflow(state, nodeId, updatedNode);
+					const stateUpdates = updateNodeInWorkflow(state, node.id, updatedNode);
 					return createSuccessResponse(config, message, stateUpdates);
 				} catch (error) {
 					if (error instanceof ParameterUpdateError) {
