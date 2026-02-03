@@ -1,10 +1,22 @@
-import type { ProjectSecretsProviderAccess, SecretsProviderConnection } from '@n8n/db';
+import type {
+	ProjectSecretsProviderAccess,
+	SecretsProviderConnection,
+	SecretsProviderConnectionRepository,
+} from '@n8n/db';
 import { mock } from 'jest-mock-extended';
 
+import type { ExternalSecretsManager } from '@/modules/external-secrets.ee/external-secrets-manager.ee';
 import { SecretsProvidersConnectionsService } from '@/modules/external-secrets.ee/secrets-providers-connections.service.ee';
 
 describe('Secret Providers Connections Service', () => {
-	const service = new SecretsProvidersConnectionsService(mock(), mock(), mock());
+	const mockRepository = mock<SecretsProviderConnectionRepository>();
+	const mockExternalSecretsManager = mock<ExternalSecretsManager>();
+	const service = new SecretsProvidersConnectionsService(
+		mockRepository,
+		mock(),
+		mock(),
+		mockExternalSecretsManager,
+	);
 
 	const createdAt = new Date('2024-01-15T10:00:00.000Z');
 	const updatedAt = new Date('2024-01-15T10:01:00.000Z');
@@ -85,6 +97,80 @@ describe('Secret Providers Connections Service', () => {
 				createdAt: createdAt.toISOString(),
 				updatedAt: updatedAt.toISOString(),
 			});
+		});
+	});
+
+	describe('getGlobalCompletions', () => {
+		beforeEach(() => {
+			jest.clearAllMocks();
+		});
+
+		it('should return completions for global connections', async () => {
+			const globalConnections = [
+				createConnection({ providerKey: 'global-aws', type: 'awsSecretsManager' }),
+				createConnection({ providerKey: 'global-vault', type: 'vault' }),
+			];
+
+			mockRepository.findGlobalConnections.mockResolvedValue(globalConnections);
+			mockExternalSecretsManager.getSecretNames
+				.mockReturnValueOnce(['aws-secret-1', 'aws-secret-2'])
+				.mockReturnValueOnce(['vault-secret-1']);
+
+			const result = await service.getGlobalCompletions();
+
+			expect(mockRepository.findGlobalConnections).toHaveBeenCalledTimes(1);
+			expect(result).toEqual({
+				'global-aws': ['aws-secret-1', 'aws-secret-2'],
+				'global-vault': ['vault-secret-1'],
+			});
+		});
+
+		it('should return empty object when no global connections exist', async () => {
+			mockRepository.findGlobalConnections.mockResolvedValue([]);
+
+			const result = await service.getGlobalCompletions();
+
+			expect(mockRepository.findGlobalConnections).toHaveBeenCalledTimes(1);
+			expect(result).toEqual({});
+		});
+	});
+
+	describe('getProjectCompletions', () => {
+		beforeEach(() => {
+			jest.clearAllMocks();
+		});
+
+		it('should return completions for project connections', async () => {
+			const projectId = 'project-123';
+			const projectConnections = [
+				createConnection({ providerKey: 'project-aws', type: 'awsSecretsManager' }),
+				createConnection({ providerKey: 'project-vault', type: 'vault' }),
+			];
+
+			mockRepository.findByProjectId.mockResolvedValue(projectConnections);
+			mockExternalSecretsManager.getSecretNames
+				.mockReturnValueOnce(['project-secret-1'])
+				.mockReturnValueOnce(['project-secret-2', 'project-secret-3']);
+
+			const result = await service.getProjectCompletions(projectId);
+
+			expect(mockRepository.findByProjectId).toHaveBeenCalledWith(projectId);
+			expect(mockRepository.findByProjectId).toHaveBeenCalledTimes(1);
+			expect(result).toEqual({
+				'project-aws': ['project-secret-1'],
+				'project-vault': ['project-secret-2', 'project-secret-3'],
+			});
+		});
+
+		it('should return empty object when no project connections exist', async () => {
+			const projectId = 'project-456';
+			mockRepository.findByProjectId.mockResolvedValue([]);
+
+			const result = await service.getProjectCompletions(projectId);
+
+			expect(mockRepository.findByProjectId).toHaveBeenCalledWith(projectId);
+			expect(mockRepository.findByProjectId).toHaveBeenCalledTimes(1);
+			expect(result).toEqual({});
 		});
 	});
 });

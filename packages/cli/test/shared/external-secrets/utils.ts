@@ -141,7 +141,6 @@ export class AnotherDummyProvider extends SecretsProvider {
 		return Object.keys(this.secrets);
 	}
 }
-
 export class ErrorProvider extends SecretsProvider {
 	secrets: Record<string, string> = {};
 
@@ -261,4 +260,80 @@ export class TestFailProvider extends SecretsProvider {
 	getSecretNames(): string[] {
 		return Object.keys(this.secrets);
 	}
+}
+
+export function createDummyProvider({
+	name,
+	secrets,
+}: {
+	name: string;
+	secrets?: Record<string, string>;
+}): { new (): SecretsProvider } {
+	const defaultSecrets = secrets ?? {
+		test1: 'value1',
+		test2: 'value2',
+	};
+
+	class FreshProvider extends SecretsProvider {
+		name = name;
+		displayName = name;
+
+		properties: INodeProperties[] = [
+			{
+				name: 'username',
+				displayName: 'Username',
+				type: 'string',
+				default: '',
+				required: true,
+			},
+			{
+				name: 'other',
+				displayName: 'Other',
+				type: 'string',
+				default: '',
+			},
+			{
+				name: 'password',
+				displayName: 'Password',
+				type: 'string',
+				default: '',
+				typeOptions: {
+					password: true,
+				},
+			},
+		];
+
+		secrets: Record<string, string> = { ...defaultSecrets };
+
+		_updateSecrets: Record<string, string> = { ...defaultSecrets };
+
+		async init(_settings: SecretsProviderSettings<IDataObject>): Promise<void> {}
+
+		protected async doConnect(): Promise<void> {
+			// Connected successfully - base class will set state
+		}
+
+		async disconnect(): Promise<void> {}
+
+		async update(): Promise<void> {
+			this.secrets = this._updateSecrets;
+		}
+
+		async test(): Promise<[boolean] | [boolean, string]> {
+			return [true];
+		}
+
+		getSecret(name: string): IDataObject | undefined {
+			return this.secrets[name] as unknown as IDataObject | undefined;
+		}
+
+		hasSecret(name: string): boolean {
+			return name in this.secrets;
+		}
+
+		getSecretNames(): string[] {
+			return Object.keys(this.secrets);
+		}
+	}
+	return FreshProvider;
 }

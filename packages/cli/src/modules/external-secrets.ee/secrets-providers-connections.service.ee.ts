@@ -1,4 +1,4 @@
-import type { SecretsProviderType } from '@n8n/api-types';
+import type { SecretCompletionsResponse, SecretsProviderType } from '@n8n/api-types';
 import { CreateSecretsProviderConnectionDto } from '@n8n/api-types/src';
 import type { SecretsProviderConnection } from '@n8n/db';
 import {
@@ -11,6 +11,7 @@ import type { IDataObject } from 'n8n-workflow';
 
 import { BadRequestError } from '@/errors/response-errors/bad-request.error';
 import { NotFoundError } from '@/errors/response-errors/not-found.error';
+import { ExternalSecretsManager } from '@/modules/external-secrets.ee/external-secrets-manager.ee';
 import { SecretsProvidersResponses } from '@/modules/external-secrets.ee/secrets-providers.responses.ee';
 
 @Service()
@@ -19,6 +20,7 @@ export class SecretsProvidersConnectionsService {
 		private readonly repository: SecretsProviderConnectionRepository,
 		private readonly projectAccessRepository: ProjectSecretsProviderAccessRepository,
 		private readonly cipher: Cipher,
+		private readonly externalSecretsManager: ExternalSecretsManager,
 	) {}
 
 	async createConnection(
@@ -118,6 +120,24 @@ export class SecretsProvidersConnectionsService {
 
 	async listConnections(): Promise<SecretsProviderConnection[]> {
 		return await this.repository.findAll();
+	}
+
+	async getGlobalCompletions(): Promise<SecretCompletionsResponse> {
+		const connections = await this.repository.findGlobalConnections();
+		return this.groupByProviderKey(connections);
+	}
+
+	async getProjectCompletions(projectId: string): Promise<SecretCompletionsResponse> {
+		const connections = await this.repository.findByProjectId(projectId);
+		return this.groupByProviderKey(connections);
+	}
+
+	private groupByProviderKey(connections: SecretsProviderConnection[]): SecretCompletionsResponse {
+		return connections.reduce((acc, connection) => {
+			const secretNames = this.externalSecretsManager.getSecretNames(connection.providerKey);
+			acc[connection.providerKey] = secretNames;
+			return acc;
+		}, {} as SecretCompletionsResponse);
 	}
 
 	toPublicConnection(
